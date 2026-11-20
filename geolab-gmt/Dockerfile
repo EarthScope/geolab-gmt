@@ -1,38 +1,95 @@
-# geolab-base Dockerfile for JupyterLab with Embedded VNC Desktop
-# temporarily pinned to the spara/geolab-s3fs:0.0.0 test build (includes the
-# aiobotocore<3.0.0 fix) instead of the published geolab-base tag
-FROM spara/geolab-s3fs:0.0.0 AS  stage
+# syntax=docker/dockerfile:1
+# ──────────────────────────────────────────────────────────────
+# Custom geolab-gmt -- built on pangeo/base-image
+#
+# GMT flavor of geolab-base: the same base image and environment,
+# with GMT, PyGMT, and GDAL pinned (environment.yml), TauP, Java,
+# and a Linux desktop (XFCE over VNC) that opens in a JupyterLab tab.
+# Everything down to "geolab-gmt additions" below is geolab-base's
+# Dockerfile, kept in sync with tools/sync_geolab_base.py.
+#
+# Files picked up automatically by the parent's ONBUILD machinery:
+#   environment.yml  → conda env "notebook" installed from this
+#   conda-lock.yml   → (optional, preferred) no-solve install
+#   requirements.txt → pip packages installed into that env
+#   apt.txt          → apt packages installed via apt-get
+#   start            → entrypoint script (becomes /srv/start)
+#
+# Build:
+#   docker build --platform linux/amd64 \
+#   --build-arg IMAGE_TITLE=my-geolab-gmt-image \
+#   --build-arg IMAGE_AUTHORS=you@university.edu \
+#   --build-arg GEOLAB_VERSION=0.1.0 \
+#   -t my-geolab-gmt-image .
+# ──────────────────────────────────────────────────────────────
+# Changing this tag is a major (breaking) change under semantic versioning.
+FROM pangeo/base-image:04bb14b
 
 
-ENV NB_GID=100
+ARG IMAGE_TITLE="geolab-gmt-image"      # default if user passes nothing
+ARG IMAGE_AUTHORS="NoSpecifiedAuthors"  # default if user passes nothing
+ARG GEOLAB_VERSION                      # no default; must be passed with --build-arg
+
+RUN test -n "$GEOLAB_VERSION" || (echo "GEOLAB_VERSION must not be empty" >&2 && exit 1)
+
+LABEL org.opencontainers.image.title="${IMAGE_TITLE}" \
+      org.opencontainers.image.authors="${IMAGE_AUTHORS}" \
+      org.opencontainers.image.version="${GEOLAB_VERSION}"
+
+      # Set locations of PROJ/GDAL resource directories
+ENV PROJ_DATA=/srv/conda/envs/notebook/share/proj \
+    PROJ_LIB=/srv/conda/envs/notebook/share/proj \
+    GDAL_DATA=/srv/conda/envs/notebook/share/gdal \
+    GEOLAB_VERSION=${GEOLAB_VERSION}
+
+# ── Security updates ──────────────────────────────────────────────
+# The pinned pangeo base image only carries the security fixes that
+# existed when it was built. These two steps pick up fixes published
+# since (found with a Trivy scan of the built image).
+#   - apt-get upgrade (as root): Ubuntu's published fixes, e.g.
+#     OpenSSL, wget, gnutls, util-linux/mount, tar, gzip.
+#   - The base conda install (/srv/conda) only holds build tooling
+#     (conda, mamba); user code runs in /srv/conda/envs/notebook.
+#     conda-lock, and the libraries only it uses (GitPython, dulwich,
+#     virtualenv), are removed: the parent image's ONBUILD step has
+#     already used it to install the environment, and the fixed
+#     dulwich can't be installed alongside conda-lock 4.0.x. The rest
+#     is pinned to fixed minimum versions, so the build fails if a
+#     fix isn't available rather than silently keeping the old one.
 USER root
+RUN apt-get update > /dev/null \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+USER ${NB_USER}
+RUN mamba remove -n base -y conda-lock gitpython dulwich virtualenv \
+    && mamba install -n base -y \
+        "certifi>=2026.10.19" "urllib3>=2.8.0" "cryptography>=50" \
+        "msgpack-python>=1.2.1" "h2>=4.4.1" "hpack>=4.2.0" \
+        "pip>=26.2.0" "setuptools>=83" \
+    && mamba clean -yaf
 
-#install packages
-RUN apt-get update -qq --yes > /dev/null \
-    && apt-get install gmt-dcw gmt-gshhg --yes \
-    && apt-get install gedit --yes \
-    && apt-get install nano --yes \
-    && apt-get install man-db --yes \
-    && apt-get install openjdk-11-jre-headless --yes \
-    && apt-get install xdg-utils --yes \
-    && apt-get install libsqlite3-0 --yes \
-    && apt-get install -y openjdk-21-jre-headless \
-    && apt-get clean
+# ── geolab-gmt additions ──────────────────────────────────────────
+# GMT, PyGMT, GDAL, and the desktop launcher come from environment.yml
+# (installed from conda-lock.yml), and the system packages (Java,
+# man-db, the X server, XFCE, TigerVNC, noVNC, ...) from apt.txt. This
+# adds the rest.
+USER root
+ENV NB_GID=100
 
-# Set up the environment variables
+# Java for TauP (openjdk-21-jre-headless, from apt.txt)
 ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
 ENV PATH=$PATH:$JAVA_HOME/bin
 
 # Set GMT_DATA_SERVER
 ENV GMT_DATA_SERVER="oceania"
 
-# unminimize to install man-db
-RUN yes | unminimize
-
-#install gmt and pygmt from conda-forge
-RUN mamba install -n "${CONDA_ENV}" -c conda-forge --yes \
-        'gmt=6.6.0' 'gdal=3.12' 'pygmt=0.19' \
-    && mamba clean -yaf
+# unminimize to install man pages (man-db is in apt.txt). The ONBUILD
+# apt step deletes the package lists, so fetch them again first.
+RUN apt-get update -qq > /dev/null \
+    && yes | unminimize \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 
 # Set GDAL_DRIVER_PATH as a real Docker ENV so it applies to every process
 # (JupyterLab's CMD is not a login shell, so conda's own activate.d/gdal-activate.sh
@@ -52,21 +109,13 @@ RUN wget -P /opt/ https://zenodo.org/records/16884103/files/TauP-3.1.0.zip \
 # (see GDAL_DRIVER_PATH above) -- PATH must be set as a real Docker ENV instead.
 ENV PATH="${PATH}:/opt/TauP-3.1.0/bin"
 
-# Dockerfile for JupyterLab with Embedded VNC Desktop
-# ====================================================
-# This creates a JupyterLab environment with:
-# - JupyterLab interface
+# JupyterLab with Embedded VNC Desktop
+# ====================================
 # - VNC desktop accessible through JupyterLab
 # - X server (Xvfb for virtual display)
 # - Desktop applications (xterm, firefox, etc.)
-# - jupyter-server-proxy for desktop integration
-# - jupyter-remote-desktop-proxy for launcher button
-
-FROM stage
-# FROM jupyter/base-notebook:latest
-
-# Switch to root for system installations
-USER root
+# - jupyter-server-proxy and jupyter-remote-desktop-proxy (from
+#   environment.yml) for the Desktop launcher button
 
 # Prevent interactive prompts during package installation
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -74,73 +123,26 @@ ENV DEBIAN_FRONTEND=noninteractive \
     VNC_PORT=5901 \
     RESOLUTION=1920x1080
 
-# Install Firefox and its dependencies
+# Install Firefox from Mozilla's apt repository. The desktop's other
+# packages (X server, XFCE, TigerVNC, noVNC, fonts, ...) and Firefox's
+# libraries are in apt.txt, but Firefox can't be: the parent image
+# installs apt.txt before this Dockerfile adds Mozilla's repository,
+# and Ubuntu's own firefox package only installs the snap, which
+# doesn't run in a container.
 # https://support.mozilla.org/en-US/kb/install-firefox-linux
-# https://www.mozilla.org/en-US/firefox/117.0/system-requirements/
 RUN install -d -m 0755 /etc/apt/keyrings \
     && wget -q https://packages.mozilla.org/apt/repo-signing-key.gpg -O- | tee /etc/apt/keyrings/packages.mozilla.org.asc > /dev/null \
     && gpg -n -q --import --import-options import-show /etc/apt/keyrings/packages.mozilla.org.asc | awk '/pub/{getline; gsub(/^ +| +$/,""); if($0 == "35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3") print "\nThe key fingerprint matches ("$0").\n"; else print "\nVerification failed: the fingerprint ("$0") does not match the expected one.\n"}' \
     && echo "deb [signed-by=/etc/apt/keyrings/packages.mozilla.org.asc] https://packages.mozilla.org/apt mozilla main" | tee -a /etc/apt/sources.list.d/mozilla.list > /dev/null \
     && echo 'Package: *\nPin: origin packages.mozilla.org\nPin-Priority: 1000' | tee /etc/apt/preferences.d/mozilla \
-    && apt-get update && apt-get install -y --no-install-recommends \
-        libpci-dev \
-        libcanberra-gtk3-module \
-        libgles2-mesa-dev \
-        dbus-x11 \
-        firefox \
-    && apt-get clean
-
-# Install system packages
-RUN apt-get update && apt-get install -y \
-    # X server and utilities
-    xvfb \
-    x11-apps \
-    x11-utils \
-    # Window manager
-    xfce4 \
-    xfce4-goodies \
-    xfce4-terminal \
-    # VNC server
-    tigervnc-standalone-server \
-    tigervnc-common \
-    # noVNC and dependencies
-    novnc \
-    websockify \
-    python3 \
-    # Applications
-    xterm \
-    firefox \
-    gedit \
-    # Utilities
-    wget \
-    curl \
-    net-tools \
-    # Fonts
-    fonts-liberation \
-    fonts-dejavu \
-    # System utilities
-    dbus-x11 \
+    && apt-get update > /dev/null \
+    && apt-get install -y --no-install-recommends firefox \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
 # Create VNC directory for the notebook user
 RUN mkdir -p /home/$NB_USER/.vnc && \
     chown -R $NB_USER:$NB_GID /home/$NB_USER
-
-# copy JP2 plugin
-# COPY --chown=jovyan:jovyan --chmod=664 gdal_JP2OpenJPEG.so /srv/conda/envs/notebook/lib/gdalplugins/
-
-# Switch to notebook user for Python package installation
-USER $NB_USER
-
-# Install JupyterLab extensions and VNC support
-RUN pip install --no-cache-dir \
-    jupyter-server-proxy==4.4.0 \
-    jupyter-remote-desktop-proxy \
-    jupyterlab-topbar-stop-server==0.1.2
-
-# Switch back to root for VNC configuration
-USER root
 
 # Set VNC password (password: password)
 RUN echo "password" | vncpasswd -f > /home/$NB_USER/.vnc/passwd && \
@@ -166,7 +168,8 @@ COPY launch-desktop /usr/local/bin/launch-desktop
 
 RUN chmod +x /usr/local/bin/launch-desktop
 
-# Fix all permissions
+# Fix all permissions. This also hands back anything the root steps
+# above left in ~/.cache (they run with HOME=/home/${NB_USER}).
 RUN chown -R $NB_USER:$NB_GID /home/$NB_USER
 
 # Switch back to notebook user
@@ -178,13 +181,27 @@ EXPOSE 8888 5901 6080
 # Set working directory
 WORKDIR /home/$NB_USER
 
-# Copy README
-COPY README.md /home/$NB_USER/README.md
+# ── Tests ─────────────────────────────────────────────────────────
+# Test the finished image as the last build step, so a package that
+# installed but doesn't load, or a tool that doesn't work, fails the
+# build instead of shipping. This also catches a failed conda-lock
+# install, which the parent image's ONBUILD step doesn't fail on.
+# test_notebook.py is the pytest version of test_notebook.ipynb, and
+# the parent's ONBUILD step copied it to ${HOME} with the rest of this
+# folder. To run it on a built image:
+#   docker run --rm <image> python -m pytest -p no:cacheprovider -ra test_notebook.py
+# The tests run in a throwaway home and working directory, deleted
+# afterwards whether they pass or not: pytest creates __pycache__ next
+# to the test file, and the packages under test create config/cache
+# dirs in $HOME on first use (~/.gmt, ~/.config/matplotlib, ...), none
+# of which belong in the image.
+RUN test_home=$(mktemp -d) \
+    && cp "${HOME}/test_notebook.py" "${test_home}/" \
+    && cd "${test_home}" \
+    && HOME="${test_home}" MPLBACKEND=Agg PYTHONDONTWRITEBYTECODE=1 \
+       python -m pytest -p no:cacheprovider -ra test_notebook.py; \
+    status=$?; cd / && rm -rf "${test_home}"; exit ${status}
 
-# Copy demo notebook
-COPY desktop-demo.ipynb /home/$NB_USER/desktop-demo.ipynb
-
-# Start JupyterLab
-# The jupyter-remote-desktop-proxy will automatically detect VNC and add the Desktop launcher
-# CMD ["start-notebook.sh", "--ServerApp.token=''", "--ServerApp.password=''"]
-CMD ["jupyter", "lab", "--ip=0.0.0.0", "--no-browser", "--allow-root"]
+# Default command for standalone use. JupyterHub spawning passes
+# its own command (jupyterhub-singleuser), which start respects.
+CMD ["jupyter", "lab", "--ip=0.0.0.0", "--no-browser"]

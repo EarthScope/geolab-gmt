@@ -1,0 +1,9 @@
+# Virtual packages conda-lock assumes for the build target when solving
+# conda-lock.yml: glibc of the pangeo base image (Ubuntu 24.04).
+# __cuda is deliberately NOT declared: a `docker build` has no GPU, so
+# packages with CUDA variants (pyarrow/libarrow) resolve to their CPU
+# builds, the same as geolab-base's.
+subdirs:
+  linux-64:
+    packages:
+      __glibc: "2.39"

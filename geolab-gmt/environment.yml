@@ -1,0 +1,118 @@
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.12
+  # --- Jupyter server + extensions ---
+  - jupyterhub
+  - jupyter_server
+  - jupyterlab
+  - ipykernel
+  - jupyter-resource-usage
+  - jupyter-ruff
+  # =4.4.0: the version geolab-gmt's desktop launcher
+  # (jupyter-remote-desktop-proxy, below) was set up and tested with.
+  - jupyter-server-proxy=4.4.0
+  - jupyterlab-git
+  - jupyterlab-myst
+  - jupyterlab_code_formatter
+  - jupyterlab_pygments
+  - nbdime
+  - nbgitpuller
+  # --- Cloud & storage ---
+  - awscli
+  - awswrangler
+  - boto3
+  - fsspec
+  - obstore
+  - s3fs>=2026.9.0
+  # =2.25.1: earthscope-sdk (requirements.txt) needs aioboto3, whose
+  # newest release (15.5.0) pins aiobotocore==2.25.1 exactly. Without
+  # this, conda installs aiobotocore 3.x and a matching newer
+  # boto3/botocore/s3transfer/multidict/wrapt, and pip then downgrades
+  # all six during the requirements.txt step, mixing conda and pip
+  # installs. Pinning it here makes conda choose the versions pip needs.
+  # Lift this once aioboto3 allows aiobotocore 3.
+  - aiobotocore=2.25.1
+  # --- Array / data ---
+  - numpy
+  - scipy
+  - pandas
+  - polars
+  - xarray
+  - bottleneck
+  - flox
+  - h5py
+  - netcdf4
+  - h5netcdf
+  - pyarrow
+  - cvxpy
+  - zarr
+  - virtualizarr
+  - numba
+  - pooch
+  # --- Parallel computing ---
+  - dask
+  - dask-gateway
+  - distributed
+  # --- Visualization ---
+  - matplotlib-base
+  - graphviz
+  - pygraphviz
+  - ipycytoscape
+  - altair
+  - hvplot
+  - holoviews
+  - vegafusion
+  - vl-convert-python>=1.9.0
+  - plotly
+  - ipympl
+  - panel
+  # --- Interactive widgets ---
+  - ipywidgets
+  - anywidget
+  - bqplot
+  - ipytree
+  - itables
+  - ipydatagrid
+  - sidecar
+  # --- Geospatial ---
+  - cartopy
+  - contextily
+  - fiona
+  - folium
+  # =3.12: the GDAL release geolab-gmt is tested with (the build checks
+  # its JPEG 2000 driver, see the Dockerfile).
+  - gdal=3.12
+  - geopandas
+  - ipyleaflet
+  - lonboard
+  - pyproj
+  - shapely
+  # --- Geophysics ---
+  - dascore
+  - obspy
+  - obsplus
+  # GMT 6.6 and PyGMT 0.19: the releases geolab-gmt is built around.
+  - gmt=6.6.0
+  - pygmt=0.19
+  # --- System / binary tools ---
+  - ffmpeg
+  - ghostscript  # runtime dep for GMT/pygmt
+  # --- Dev tools and utilities ---
+  - gh
+  - gh-scoped-creds
+  - pip
+  - pytest
+  - pyyaml
+  - requests
+  # Security minimums (see CHANGELOG): certifi drops the compromised
+  # emSign root CA; urllib3 2.8.0 fixes proxy TLS and DoS issues.
+  - certifi>=2026.10.19
+  - urllib3>=2.8.0
+  - ruff
+  - tqdm
+  # --- geolab-gmt additions ---
+  # The Desktop launcher in JupyterLab (the desktop itself is set up in
+  # the Dockerfile).
+  - jupyter-remote-desktop-proxy
