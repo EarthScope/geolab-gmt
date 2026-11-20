@@ -58,7 +58,7 @@ docker build --platform linux/amd64 --build-arg GEOLAB_VERSION=0.1.0 --tag geola
 
 `--platform linux/amd64` is required: `conda-lock.yml` is only solved for `linux-64`. `GEOLAB_VERSION` is required too; it's recorded in the image's labels and `GEOLAB_VERSION` environment variable. On Apple Silicon the build runs under emulation and takes a long time.
 
-The build fails if GDAL's JPEG 2000 driver is missing, or if any test fails: its last step runs `test_notebook.py` with pytest. That's the pytest version of `test_notebook.ipynb`, with the same 86 checks under the same labels: it imports and exercises every package, checks the command-line tools, renders a real GMT coastline map and a PyGMT figure, computes a TauP travel time, and round-trips a JPEG 2000 file. Both are in the image's home folder. To run the tests on a built image:
+The build fails if GDAL's JPEG 2000 driver is missing, or if any test fails: its last step runs `test_notebook.py` with pytest. That's the pytest version of `test_notebook.ipynb`, with the same checks under the same labels: it imports and exercises every package, checks the command-line tools, renders a real GMT coastline map and a PyGMT figure, computes a TauP travel time, round-trips a JPEG 2000 file, and starts the Desktop launcher's XFCE session on a virtual display. Both are in the image's home folder. To run the tests on a built image:
 
 ```shell
 docker run --rm geolab-gmt:0.1.0 python -m pytest -p no:cacheprovider -ra test_notebook.py
