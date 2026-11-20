@@ -21,7 +21,8 @@ rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true
 
 # Start VNC server
 echo "Starting VNC server..."
-vncserver :1 -geometry ${RESOLUTION:-1920x1080} -depth 24 -localhost no
+vncserver :1 -geometry ${RESOLUTION:-1920x1080} -depth 24 -localhost no \
+    -xstartup "${JUPYTER_REMOTE_DESKTOP_PROXY_XSTARTUP:-/usr/local/share/geolab-gmt/xstartup}"
 
 # Wait for VNC to be ready
 for i in {1..15}; do

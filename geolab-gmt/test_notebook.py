@@ -6,7 +6,7 @@ The same checks as the notebook, as plain pytest tests:
   - test_cli: every command-line tool in CHECKS is on $PATH and starts
   - test_functional: the geolab-gmt tools in FUNCTIONAL do real work (a
     TauP travel time, a GMT coastline map, a PyGMT figure, a lossless
-    JPEG 2000 file)
+    JPEG 2000 file, and the desktop's XFCE session starting)
 
 All of the checks are shared with test_notebook.ipynb, which runs the
 same lists through test_helpers.py: CHECKS section by section with
@@ -20,9 +20,12 @@ To run it on a built image:
 """
 
 import importlib
+import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -323,11 +326,64 @@ def check_gdal_jp2(tmp_path):
     return 'lossless round trip'
 
 
+def check_desktop(tmp_path, timeout=300):
+    """Start the Desktop launcher's XFCE session on a virtual X display,
+    and wait for XFCE's panel and window manager.
+
+    They only start once the session's D-Bus bus works, so this fails if
+    the session script picks up the conda environment's dbus-launch (the
+    desktop then stays black, with "Unable to contact settings server").
+    It runs on display :99 with HOME set to tmp_path, so it doesn't touch
+    a desktop that's already running or the user's XFCE settings.
+    """
+    xstartup = os.environ.get('JUPYTER_REMOTE_DESKTOP_PROXY_XSTARTUP')
+    assert xstartup, 'JUPYTER_REMOTE_DESKTOP_PROXY_XSTARTUP is not set'
+    assert os.access(xstartup, os.X_OK), f'{xstartup} is not an executable file'
+
+    display = ':99'
+    xvfb = subprocess.Popen(['Xvfb', display, '-screen', '0', '1024x768x24', '-nolisten', 'tcp'],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    log_path = Path(tmp_path) / 'session.log'
+    session = None
+    try:
+        time.sleep(1)
+        assert xvfb.poll() is None, f'Xvfb could not start on {display} (already in use?)'
+        env = dict(os.environ, DISPLAY=display, HOME=str(tmp_path))
+        with open(log_path, 'w') as log:
+            # A session of its own, so its processes can be found (ps -s)
+            # and stopped together afterwards.
+            session = subprocess.Popen([xstartup], env=env, cwd=tmp_path,
+                                       stdin=subprocess.DEVNULL, stdout=log,
+                                       stderr=subprocess.STDOUT, start_new_session=True)
+        running = set()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            ps = subprocess.run(['ps', '-o', 'comm=', '-s', str(session.pid)],
+                                capture_output=True, text=True)
+            running = set(ps.stdout.split())
+            if {'xfce4-panel', 'xfwm4'} <= running:
+                return 'XFCE started'
+            if session.poll() is not None:
+                break
+            time.sleep(2)
+        raise AssertionError(f'XFCE did not start; running: {sorted(running)}; '
+                             f'session log: {log_path.read_text()[-1500:]}')
+    finally:
+        if session is not None:
+            try:
+                os.killpg(session.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        xvfb.terminate()
+        xvfb.wait()
+
+
 FUNCTIONAL = [
     ('taup', check_taup),
     ('gmt (compute)', check_gmt_map),
     ('pygmt (figure)', check_pygmt_figure),
     ('gdal (JP2OpenJPEG)', check_gdal_jp2),
+    ('desktop (XFCE)', check_desktop),
 ]
 
 

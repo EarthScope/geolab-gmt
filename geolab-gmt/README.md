@@ -51,16 +51,22 @@ subprocess.Popen(['firefox'])
 ### Desktop won't load?
 ```bash
 # Check if VNC is running
-ps aux | grep Xvnc
+ps aux | grep Xtigervnc
 
 # Restart VNC
 vncserver -kill :1
 sleep 2
-vncserver :1 -geometry 1920x1080 -depth 24
+vncserver :1 -geometry 1920x1080 -depth 24 -xstartup "$JUPYTER_REMOTE_DESKTOP_PROXY_XSTARTUP"
 
 # Check logs
 cat ~/.vnc/*.log
 ```
+
+If the desktop is black with **"Unable to contact settings server"**, XFCE
+was started with the conda environment's `dbus-launch` instead of the
+system one: start it with the session script above
+(`$JUPYTER_REMOTE_DESKTOP_PROXY_XSTARTUP`, which calls `/usr/bin/dbus-launch`),
+not with an old `~/.vnc/xstartup`.
 
 ### Applications won't start?
 ```bash

@@ -8,7 +8,8 @@ vncserver -kill :1 2>/dev/null || true
 sleep 1
 
 # Start VNC server
-vncserver :1 -geometry 1920x1080 -depth 24 -localhost no
+vncserver :1 -geometry 1920x1080 -depth 24 -localhost no \
+    -xstartup "${JUPYTER_REMOTE_DESKTOP_PROXY_XSTARTUP:-/usr/local/share/geolab-gmt/xstartup}"
 
 # Wait for it to start
 sleep 5

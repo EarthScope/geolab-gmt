@@ -149,11 +149,18 @@ RUN echo "password" | vncpasswd -f > /home/$NB_USER/.vnc/passwd && \
     chmod 600 /home/$NB_USER/.vnc/passwd && \
     chown $NB_USER:$NB_GID /home/$NB_USER/.vnc/passwd
 
-# Create VNC xstartup script for XFCE
-COPY xstartup /home/$NB_USER/.vnc/xstartup
+# The desktop session script (XFCE; see the comment in it for why it
+# calls /usr/bin/dbus-launch). It lives outside the home folder, so a
+# persistent home in GeoLab can't hide it, and
+# JUPYTER_REMOTE_DESKTOP_PROXY_XSTARTUP makes the JupyterLab Desktop
+# launcher use it instead of ~/.vnc/xstartup or its own built-in one
+# (which calls the conda environment's dbus-launch, and so stays black).
+COPY --chmod=755 xstartup /usr/local/share/geolab-gmt/xstartup
+ENV JUPYTER_REMOTE_DESKTOP_PROXY_XSTARTUP=/usr/local/share/geolab-gmt/xstartup
 
-RUN chmod +x /home/$NB_USER/.vnc/xstartup && \
-    chown $NB_USER:$NB_GID /home/$NB_USER/.vnc/xstartup
+# X servers put their sockets in /tmp/.X11-unix, but only create it when
+# they run as root, and the desktop's runs as the notebook user.
+RUN mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
 
 # Copy desktop startup script
 COPY startup-desktop.sh /usr/local/bin/start-desktop.sh
