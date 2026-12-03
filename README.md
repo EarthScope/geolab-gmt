@@ -45,7 +45,7 @@ The `Dockerfile` then adds what those files can't: security updates (the same as
 - `environment.yml` pins `gmt=6.6.0`, `pygmt=0.19`, `gdal=3.12`, and `jupyter-server-proxy=4.4.0` in place, and adds `jupyter-remote-desktop-proxy` at the end. Like `geolab-gpu`, it also pins `aiobotocore=2.25.1`, the version `earthscope-sdk` needs (see the comment there), so the pip step doesn't replace conda packages.
 - `apt.txt` adds Java (11 and 21), gedit, man-db, xdg-utils, libsqlite3, and the desktop's packages (the X server, XFCE, TigerVNC, noVNC, fonts, and Firefox's libraries) at the end. Firefox itself is installed in the `Dockerfile`: it comes from Mozilla's apt repository, which isn't set up yet when `apt.txt` is installed, and Ubuntu's own `firefox` package only installs the snap, which doesn't run in a container.
 - The `Dockerfile` keeps `geolab-base`'s steps unchanged, and adds everything GMT needs in one block, under `geolab-gmt additions`.
-- `requirements.txt` is unchanged.
+- `requirements.txt` pins `jupyterlab-topbar-stop-server==0.3.0` (`geolab-base` leaves it unpinned, so its version would change from build to build).
 
 ## Building the image
 
